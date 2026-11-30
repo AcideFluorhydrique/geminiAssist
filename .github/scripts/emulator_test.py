@@ -19,6 +19,7 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 import zlib
+import shlex
 import struct
 
 PKG = 'io.github.acidefluorhydrique.geminiassist.debug'
@@ -38,6 +39,13 @@ def check(name, ok, hard=True, note=''):
 def adb(*args, timeout=180):
     r = subprocess.run(['adb', *args], capture_output=True, text=True, timeout=timeout)
     return r.stdout + r.stderr
+
+
+def run_as(cmd):
+    """Run a shell command as the app. adb joins its arguments into one command line,
+    so the command must be quoted for the device's shell, or `sh -c` gets only its
+    first word."""
+    return adb('shell', f'run-as {PKG} sh -c {shlex.quote(cmd)}')
 
 
 def shot(out, name):
@@ -159,17 +167,15 @@ CACHE_DIRS = 'cache code_cache app_webview'
 def cache_size():
     """Size of the WebView's caches: the HTTP cache, code cache, and the Service Worker
     caches Gemini fills, which live in app_webview."""
-    out = adb('shell', 'run-as', PKG, 'sh', '-c', f'du -sk {CACHE_DIRS} 2>/dev/null')
+    out = run_as(f'du -sk {CACHE_DIRS} 2>/dev/null')
     return sum(int(n) for n in re.findall(r'^(\d+)', out, re.M)) * 1024
 
 
 def clear_caches():
     """Empty every WebView cache but keep cookies and settings (the app must be stopped)."""
-    print(adb('shell', 'run-as', PKG, 'sh', '-c',
-              'du -sk cache/* code_cache/* app_webview/* app_webview/Default/* 2>/dev/null'), flush=True)
-    adb('shell', 'run-as', PKG, 'sh', '-c',
-        'rm -rf cache/* code_cache/* "app_webview/Default/Service Worker" "app_webview/Default/HTTP Cache"'
-        ' "app_webview/Default/Code Cache" "app_webview/Default/GPUCache" "app_webview/HTTP Cache"')
+    print(run_as('du -sk cache/* code_cache/* app_webview/* app_webview/Default/* 2>/dev/null'), flush=True)
+    run_as('rm -rf cache/* code_cache/* app_webview/GPUCache "app_webview/Default/Service Worker"'
+           ' "app_webview/Default/HTTP Cache" "app_webview/Default/Code Cache" "app_webview/Default/GPUCache"')
     print(f'caches after clearing: {mb(cache_size())}', flush=True)
 
 
