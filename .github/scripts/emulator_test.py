@@ -130,8 +130,13 @@ def prefs():
 
 
 def app_uid():
-    m = re.search(r'userId=(\d+)', adb('shell', 'dumpsys', 'package', PKG))
-    return m.group(1) if m else None
+    """The app's UID. `dumpsys package` changed its wording on newer Android, so ask the
+    package manager directly, and fall back to dumpsys."""
+    m = re.search(re.escape(PKG) + r'\s+uid:(\d+)', adb('shell', 'cmd', 'package', 'list', 'packages', '-U', PKG))
+    m = m or re.search(r'(?:userId|appId)=(\d+)', adb('shell', 'dumpsys', 'package', PKG))
+    if not m:
+        raise RuntimeError('could not find the UID of ' + PKG)
+    return m.group(1)
 
 
 def app_bytes(uid):
@@ -148,10 +153,24 @@ def app_bytes(uid):
     return rx, tx
 
 
+CACHE_DIRS = 'cache code_cache app_webview'
+
+
 def cache_size():
-    """Size of the app's cache directory, where the WebView keeps its HTTP cache."""
-    m = re.match(r'\s*(\d+)', adb('shell', 'run-as', PKG, 'du', '-sk', 'cache'))
-    return int(m.group(1)) * 1024 if m else 0
+    """Size of the WebView's caches: the HTTP cache, code cache, and the Service Worker
+    caches Gemini fills, which live in app_webview."""
+    out = adb('shell', 'run-as', PKG, 'sh', '-c', f'du -sk {CACHE_DIRS} 2>/dev/null')
+    return sum(int(n) for n in re.findall(r'^(\d+)', out, re.M)) * 1024
+
+
+def clear_caches():
+    """Empty every WebView cache but keep cookies and settings (the app must be stopped)."""
+    print(adb('shell', 'run-as', PKG, 'sh', '-c',
+              'du -sk cache/* code_cache/* app_webview/* app_webview/Default/* 2>/dev/null'), flush=True)
+    adb('shell', 'run-as', PKG, 'sh', '-c',
+        'rm -rf cache/* code_cache/* "app_webview/Default/Service Worker" "app_webview/Default/HTTP Cache"'
+        ' "app_webview/Default/Code Cache" "app_webview/Default/GPUCache" "app_webview/HTTP Cache"')
+    print(f'caches after clearing: {mb(cache_size())}', flush=True)
 
 
 def measure(what, uid, before):
@@ -230,7 +249,7 @@ def main():
         adb('shell', 'input', 'tap', *map(str, center(b)))
         time.sleep(3)
         adb('shell', 'am', 'force-stop', PKG)
-        adb('shell', 'run-as', PKG, 'sh', '-c', 'rm -rf cache/*')
+        clear_caches()
         total = app_bytes(uid)
         start(40)
         total = measure('all URLs allowed, start with empty cache', uid, total)
