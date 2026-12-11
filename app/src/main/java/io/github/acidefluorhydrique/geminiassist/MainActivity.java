@@ -218,6 +218,10 @@ public class MainActivity extends Activity {
                 Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
                 intent.setType("*/*");
+                //Let the picker return several files when the page asks for them (<input multiple>)
+                if (fileChooserParams.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                    intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                }
                 startActivityForResult(intent, FILE_CHOOSER_REQUEST_CODE);
                 return true;
             }
@@ -630,12 +634,15 @@ public class MainActivity extends Activity {
         if (requestCode == FILE_CHOOSER_REQUEST_CODE) {
             if (mUploadMessage == null) return;
             Uri[] result = null;
-            if (resultCode == Activity.RESULT_OK) {
-                if (intent != null) {
-                    String dataString = intent.getDataString();
-                    if (dataString != null) {
-                        result = new Uri[]{Uri.parse(dataString)};
+            if (resultCode == Activity.RESULT_OK && intent != null) {
+                ClipData clipData = intent.getClipData();  //several files come back here, one file usually in getData()
+                if (clipData != null && clipData.getItemCount() > 0) {
+                    result = new Uri[clipData.getItemCount()];
+                    for (int i = 0; i < clipData.getItemCount(); i++) {
+                        result[i] = clipData.getItemAt(i).getUri();
                     }
+                } else if (intent.getData() != null) {
+                    result = new Uri[]{intent.getData()};
                 }
             }
             mUploadMessage.onReceiveValue(result);
