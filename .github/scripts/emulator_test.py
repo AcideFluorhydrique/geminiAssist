@@ -2,6 +2,7 @@
 """Install the debug APK on a running emulator and walk through what most users do.
 
 Usage: emulator_test.py <apk> <out dir>
+       emulator_test.py --compare <out dir> <apk>...   (data use of several apps)
 
 Checks: launch, the block button (tap, drag, long press), the mode, button position
 and hidden state surviving a restart, the + menu in both modes, attaching a picture in
@@ -137,13 +138,13 @@ def prefs():
     return dict(re.findall(r'name="(\w+)" value="([^"]*)"', xml))
 
 
-def app_uid():
+def app_uid(pkg=PKG):
     """The app's UID. `dumpsys package` changed its wording on newer Android, so ask the
     package manager directly, and fall back to dumpsys."""
-    m = re.search(re.escape(PKG) + r'\s+uid:(\d+)', adb('shell', 'cmd', 'package', 'list', 'packages', '-U', PKG))
-    m = m or re.search(r'(?:userId|appId)=(\d+)', adb('shell', 'dumpsys', 'package', PKG))
+    m = re.search(re.escape(pkg) + r'\s+uid:(\d+)', adb('shell', 'cmd', 'package', 'list', 'packages', '-U', pkg))
+    m = m or re.search(r'(?:userId|appId)=(\d+)', adb('shell', 'dumpsys', 'package', pkg))
     if not m:
-        raise RuntimeError('could not find the UID of ' + PKG)
+        raise RuntimeError('could not find the UID of ' + pkg)
     return m.group(1)
 
 
@@ -379,5 +380,47 @@ def main():
     sys.exit(1 if any(not ok and hard for _, ok, hard, _ in results) else 0)
 
 
+def packages():
+    return set(re.findall(r'package:(\S+)', adb('shell', 'pm', 'list', 'packages')))
+
+
+def compare(out, apks):
+    """Data use of several apps under the same steps, for comparing builds such as a
+    fork's release with ours. Release builds cannot be read with run-as, so every app
+    starts from `pm clear` (all data, signed out) instead of only an emptied cache."""
+    os.makedirs(out, exist_ok=True)
+    rows = []
+    for apk in apks:
+        before = packages()
+        print(adb('install', '-r', '-g', apk, timeout=600), flush=True)
+        new = packages() - before
+        pkg = PKG if not new else new.pop()
+        launcher = adb('shell', 'cmd', 'package', 'resolve-activity', '--brief',
+                       '-c', 'android.intent.category.LAUNCHER', pkg).strip().splitlines()[-1]
+        uid = app_uid(pkg)
+        adb('shell', 'am', 'force-stop', pkg)
+        adb('shell', 'pm', 'clear', pkg)
+        for i, what in enumerate(['first start (cleared)', 'restart', 'restart again']):
+            adb('shell', 'am', 'force-stop', pkg)
+            time.sleep(2)
+            total = app_bytes(uid)
+            print(adb('shell', 'am', 'start', '-W', '-n', launcher).strip(), flush=True)
+            time.sleep(40)
+            now = app_bytes(uid)
+            rows.append((pkg, what, now[0] - total[0], now[1] - total[1]))
+            print(f'compare {pkg} {what}: received {now[0] - total[0]} sent {now[1] - total[1]}', flush=True)
+            if i == 0:
+                shot(out, f'{pkg}-first-start')
+        adb('shell', 'am', 'force-stop', pkg)
+    lines = ['| App (signed out, 40 s each) | Launch | Received | Sent |', '| --- | --- | --- | --- |']
+    lines += [f'| `{pkg}` | {what} | {mb(rx)} | {mb(tx)} |' for pkg, what, rx, tx in rows]
+    with open(os.path.join(out, 'compare.md'), 'w') as f:
+        f.write('\n'.join(lines) + '\n')
+    print('\n'.join(lines), flush=True)
+
+
 if __name__ == '__main__':
-    main()
+    if sys.argv[1] == '--compare':
+        compare(sys.argv[2], sys.argv[3:])
+    else:
+        main()

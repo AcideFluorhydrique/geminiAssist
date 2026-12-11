@@ -8,6 +8,12 @@ name: Test in an emulator
 
 on:
   workflow_dispatch:
+    inputs:
+      compare_release:
+        description: "Also compare data use with the latest release APK of this repo (owner/name), e.g. BlazeFTL/GeminiAssist-FTL. Empty: no comparison."
+        required: false
+        default: ""
+        type: string
 
 jobs:
   build:
@@ -49,6 +55,18 @@ jobs:
           name: debug-apk
           path: apk
 
+      - name: Download the APK to compare
+        if: inputs.compare_release != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ inputs.compare_release }}
+        run: |
+          gh release download -R "$REPO" -p '*.apk' -D compare
+          apk=$(ls compare/*.apk | head -1)
+          [ -n "$apk" ] || { echo "No APK in the latest release of $REPO"; exit 1; }
+          mv "$apk" compare/other.apk
+          ls -la compare
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -67,13 +85,14 @@ jobs:
           cores: 4
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: python3 .github/scripts/emulator_test.py apk/app-debug.apk results
+          script: python3 .github/scripts/emulator_test.py apk/app-debug.apk results; status=$?; if [ -f compare/other.apk ]; then python3 .github/scripts/emulator_test.py --compare results/compare apk/app-debug.apk compare/other.apk || status=1; fi; exit $status
 
       - name: Summary
         if: always()
         run: |
           echo "## API ${{ matrix.api-level }}, ${{ matrix.profile }}" >> "$GITHUB_STEP_SUMMARY"
           cat results/summary.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "No summary, the test did not finish." >> "$GITHUB_STEP_SUMMARY"
+          if [ -f results/compare/compare.md ]; then echo "### Compared with ${{ inputs.compare_release }}" >> "$GITHUB_STEP_SUMMARY"; cat results/compare/compare.md >> "$GITHUB_STEP_SUMMARY"; fi
           gzip -9 results/logcat.txt 2>/dev/null || true
 
       - uses: actions/upload-artifact@v4
