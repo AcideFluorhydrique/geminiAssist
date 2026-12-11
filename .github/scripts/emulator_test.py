@@ -19,6 +19,7 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 import zlib
+import shlex
 import struct
 
 PKG = 'io.github.acidefluorhydrique.geminiassist.debug'
@@ -27,6 +28,7 @@ PREFS = f'shared_prefs/{PKG}_preferences.xml'
 PICTURE = '/sdcard/Download/geminiassist-test.png'
 
 results = []  # (name, ok, hard, note)
+traffic = []  # (what, received bytes, sent bytes, cache size)
 
 
 def check(name, ok, hard=True, note=''):
@@ -37,6 +39,13 @@ def check(name, ok, hard=True, note=''):
 def adb(*args, timeout=180):
     r = subprocess.run(['adb', *args], capture_output=True, text=True, timeout=timeout)
     return r.stdout + r.stderr
+
+
+def run_as(cmd):
+    """Run a shell command as the app. adb joins its arguments into one command line,
+    so the command must be quoted for the device's shell, or `sh -c` gets only its
+    first word."""
+    return adb('shell', f'run-as {PKG} sh -c {shlex.quote(cmd)}')
 
 
 def shot(out, name):
@@ -128,6 +137,60 @@ def prefs():
     return dict(re.findall(r'name="(\w+)" value="([^"]*)"', xml))
 
 
+def app_uid():
+    """The app's UID. `dumpsys package` changed its wording on newer Android, so ask the
+    package manager directly, and fall back to dumpsys."""
+    m = re.search(re.escape(PKG) + r'\s+uid:(\d+)', adb('shell', 'cmd', 'package', 'list', 'packages', '-U', PKG))
+    m = m or re.search(r'(?:userId|appId)=(\d+)', adb('shell', 'dumpsys', 'package', PKG))
+    if not m:
+        raise RuntimeError('could not find the UID of ' + PKG)
+    return m.group(1)
+
+
+def app_bytes(uid):
+    """Bytes the app received and sent so far, from netstats' per-UID totals (tag 0x0)."""
+    adb('shell', 'dumpsys', 'netstats', '--poll')
+    rx = tx = 0
+    ours = False
+    for line in adb('shell', 'dumpsys', 'netstats', 'detail').splitlines():
+        if 'uid=' in line and 'tag=' in line:
+            ours = re.search(r'\buid=' + uid + r'\b', line) and re.search(r'\btag=0x0\b', line)
+        elif ours and 'rb=' in line:
+            rx += int(re.search(r'\brb=(\d+)', line).group(1))
+            tx += int(re.search(r'\btb=(\d+)', line).group(1))
+    return rx, tx
+
+
+CACHE_DIRS = 'cache code_cache app_webview'
+
+
+def cache_size():
+    """Size of the WebView's caches: the HTTP cache, code cache, and the Service Worker
+    caches Gemini fills, which live in app_webview."""
+    out = run_as(f'du -sk {CACHE_DIRS} 2>/dev/null')
+    return sum(int(n) for n in re.findall(r'^(\d+)', out, re.M)) * 1024
+
+
+def clear_caches():
+    """Empty every WebView cache but keep cookies and settings (the app must be stopped)."""
+    print(run_as('du -sk cache/* code_cache/* app_webview/* app_webview/Default/* 2>/dev/null'), flush=True)
+    run_as('rm -rf cache/* code_cache/* app_webview/GPUCache "app_webview/Default/Service Worker"'
+           ' "app_webview/Default/HTTP Cache" "app_webview/Default/Code Cache" "app_webview/Default/GPUCache"')
+    print(f'caches after clearing: {mb(cache_size())}', flush=True)
+
+
+def measure(what, uid, before):
+    """Record the traffic since `before` and return the new totals."""
+    now = app_bytes(uid)
+    traffic.append((what, now[0] - before[0], now[1] - before[1], cache_size()))
+    print(f'traffic {what}: received {now[0] - before[0]} sent {now[1] - before[1]}', flush=True)
+    return now
+
+
+def mb(n):
+    return f'{n / 1048576:.1f} MB'
+
+
 def screen():
     m = re.search(r'(\d+)x(\d+)', adb('shell', 'wm', 'size'))
     return tuple(map(int, m.groups())) if m else (1080, 2400)
@@ -171,14 +234,41 @@ def main():
     os.remove(png)
 
     # 1. Launch. Dismiss the FreeDroidWarn dialog if it shows on the first start.
+    uid = app_uid()
+    total = app_bytes(uid)
     start(40)
     tap(r'^android:id/button1$', wait=2, tries=1)
+    total = measure('restricted, first start (empty cache)', uid, total)
     shot(out, '01-launch')
     b = button()
     check('launch: block button visible', b, note=f'bounds {b[3:] if b else None}')
     check('launch: starts restricted (no saved mode)', prefs().get('restricted', 'true') == 'true')
     if b:
         check('launch: button below the status bar', b[4] > 0, note=f'top={b[4]}')
+
+    # Data use: restricted with a warm cache, then all URLs allowed with an empty and a
+    # warm cache. Signed out, so real use is higher, but the modes and caches compare.
+    restart(40)
+    total = measure('restricted, restart (warm cache)', uid, total)
+    b = button()
+    if b:
+        adb('shell', 'input', 'tap', *map(str, center(b)))
+        time.sleep(3)
+        adb('shell', 'am', 'force-stop', PKG)
+        clear_caches()
+        total = app_bytes(uid)
+        start(40)
+        total = measure('all URLs allowed, start with empty cache', uid, total)
+        restart(40)
+        total = measure('all URLs allowed, restart (warm cache)', uid, total)
+        b = button()
+        if b:
+            adb('shell', 'input', 'tap', *map(str, center(b)))  #back to restricted for the checks below
+            time.sleep(4)
+    if not any(rx for _, rx, _, _ in traffic):
+        print('netstats gave no traffic for uid ' + str(uid) + ':\n'
+              + '\n'.join(l for l in adb('shell', 'dumpsys', 'netstats', 'detail').splitlines()
+                           if 'uid=' + str(uid) in l)[:3000], flush=True)
 
     # 2. Tap toggles the mode and saves it
     if b:
@@ -281,6 +371,8 @@ def main():
     for name, ok, hard, note in results:
         lines.append(f'| {name} | {"pass" if ok else ("**FAIL**" if hard else "warn")} | {note} |')
     lines += ['', 'Hosts blocked in restricted mode: ' + (', '.join(f'`{b}`' for b in blocked) or 'none')]
+    lines += ['', '| Data use (signed out, 40 s each) | Received | Sent | Cache after |', '| --- | --- | --- | --- |']
+    lines += [f'| {what} | {mb(rx)} | {mb(tx)} | {mb(c)} |' for what, rx, tx, c in traffic]
     with open(os.path.join(out, 'summary.md'), 'w') as f:
         f.write('\n'.join(lines) + '\n')
     print('\n'.join(lines), flush=True)
