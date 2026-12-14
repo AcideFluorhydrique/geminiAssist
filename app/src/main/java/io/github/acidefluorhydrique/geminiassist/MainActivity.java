@@ -89,6 +89,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 public class MainActivity extends Activity {
 
@@ -107,6 +108,9 @@ public class MainActivity extends Activity {
     private static final List<String> IN_APP_DOMAINS = Arrays.asList(
             "google.com",            //Gemini, sign-in and account pages
             "accounts.youtube.com"); //sets the sign-in cookies for some accounts
+    //Sign-in ends by setting the cookies on the local Google domain too, e.g. accounts.google.co.jp
+    //for a Japanese IP. Blocking it left sign-in hanging until the app was restarted.
+    private static final Pattern LOCAL_GOOGLE_ACCOUNTS = Pattern.compile("accounts\\.google\\.((co|com)\\.)?[a-z]{2}");
     private static final List<String> TRACKER_DOMAINS = Arrays.asList(
             "googletagmanager.com", "google-analytics.com", "analytics.google.com",
             "doubleclick.net", "googleadservices.com", "googlesyndication.com",
@@ -596,7 +600,7 @@ public class MainActivity extends Activity {
     }
 
     private static boolean opensInApp(String host) {
-        return matches(host, IN_APP_DOMAINS);
+        return matches(host, IN_APP_DOMAINS) || (host != null && LOCAL_GOOGLE_ACCOUNTS.matcher(host).matches());
     }
 
     private static boolean isTracker(String host) {
