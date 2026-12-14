@@ -1,0 +1,3 @@
+現在可以一次選擇多張圖片或多個檔案。
+封鎖改為阻擋追蹤器與廣告（Google Analytics、Tag Manager、廣告請求），不再只允許少數網址，因此開啟封鎖時也能正常登入和上傳。Google 以外網站的連結會在瀏覽器中開啟。
+修正 Google 將登入 Cookie 設到當地網域（例如 google.co.jp）時，登入卡住、需要重開 app 的問題。
