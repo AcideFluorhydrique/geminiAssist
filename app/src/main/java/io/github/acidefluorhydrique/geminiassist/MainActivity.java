@@ -76,14 +76,17 @@ import org.json.JSONObject;
 import org.woheller69.freeDroidWarn.FreeDroidWarn;
 
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.text.SimpleDateFormat;
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
@@ -96,10 +99,17 @@ public class MainActivity extends Activity {
     private SwipeTouchListener swipeTouchListener;
     private String TAG ="geminiAssist";
     private String urlToLoad = "https://gemini.google.com/";
-    private static boolean restricted = true;
+    private static boolean restricted = true;  //blocking on: trackers are blocked
     private boolean buttonDragging = false;  //the user is moving the button, do not snap it back on layout
 
-    private static final ArrayList<String> allowedDomains = new ArrayList<String>();
+    //An entry covers exactly that host plus its subdomains, see matches()
+    private static final List<String> IN_APP_DOMAINS = Arrays.asList(
+            "google.com",            //Gemini, sign-in and account pages
+            "accounts.youtube.com"); //sets the sign-in cookies for some accounts
+    private static final List<String> TRACKER_DOMAINS = Arrays.asList(
+            "googletagmanager.com", "google-analytics.com", "analytics.google.com",
+            "doubleclick.net", "googleadservices.com", "googlesyndication.com",
+            "csp.withgoogle.com");   //content security policy reports
 
     private ValueCallback<Uri[]> mUploadMessage;
     private final static int FILE_CHOOSER_REQUEST_CODE = 1;
@@ -191,8 +201,6 @@ public class MainActivity extends Activity {
         chatCookieManager.setAcceptCookie(true);
         chatCookieManager.setAcceptThirdPartyCookies(chatWebView, false);
 
-        //Restrict what gets loaded
-        initURLs();
         registerForContextMenu(chatWebView);
 
         chatWebView.setWebChromeClient(new WebChromeClient(){
@@ -249,43 +257,26 @@ public class MainActivity extends Activity {
         });  //needed to share link
 
         chatWebView.setWebViewClient(new WebViewClient() {
-            //Keep these in sync!
+            //Requests the page makes: only trackers are blocked, and only while blocking is on.
+            //Cleartext and mixed content are already refused by the manifest and the settings.
             @Override
             public WebResourceResponse shouldInterceptRequest(final WebView view, WebResourceRequest request) {
-                if (!restricted) return null;
-
-                if (request.getUrl().toString().equals("about:blank")) {
-                    return null;
-                }
-                if (!request.getUrl().toString().startsWith("https://")) {
-                    Log.d(TAG, "[shouldInterceptRequest][NON-HTTPS] Blocked access to " + request.getUrl().toString());
-                    return new WebResourceResponse("text/javascript", "UTF-8", null); //Deny URLs that aren't HTTPS
-                }
-                if (!isAllowed(request.getUrl().getHost())) {
-                    Log.d(TAG, "[shouldInterceptRequest][NOT ON ALLOWLIST] Blocked access to " + request.getUrl().getHost());
-                    return new WebResourceResponse("text/javascript", "UTF-8", null); //Deny URLs not on ALLOWLIST
-                }
-                return null;
+                if (!restricted || !isTracker(request.getUrl().getHost())) return null;
+                Log.d(TAG, "[shouldInterceptRequest][TRACKER] Blocked access to " + request.getUrl().getHost());
+                return new WebResourceResponse("text/plain", "UTF-8", 204, "No Content",
+                        new HashMap<String, String>(), new ByteArrayInputStream(new byte[0]));
             }
 
+            //Pages the app shows: Gemini and the Google pages around it (sign-in). Tapped links to
+            //anything else open in the browser, whether blocking is on or off.
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                if (!restricted) return false;
-
-                if (request.getUrl().toString().equals("about:blank")) {
-                    return false;
-                }
-                if (!request.getUrl().toString().startsWith("https://")) {
-                    if (isLinkTap(request)) return openInBrowser(request.getUrl());
-                    Log.d(TAG, "[shouldOverrideUrlLoading][NON-HTTPS] Blocked access to " + request.getUrl().toString());
-                    return true; //Deny URLs that aren't HTTPS
-                }
-                if (!isAllowed(request.getUrl().getHost())) {
-                    if (isLinkTap(request)) return openInBrowser(request.getUrl());
-                    Log.d(TAG, "[shouldOverrideUrlLoading][NOT ON ALLOWLIST] Blocked access to " + request.getUrl().getHost());
-                    return true; //Deny URLs not on ALLOWLIST
-                }
-                return false;
+                Uri url = request.getUrl();
+                if (!request.isForMainFrame() || url.toString().equals("about:blank")) return false;
+                if ("https".equals(url.getScheme()) && opensInApp(url.getHost())) return false;
+                if (isLinkTap(request)) return openInBrowser(url);
+                Log.d(TAG, "[shouldOverrideUrlLoading][NOT IN APP] Blocked navigation to " + url);
+                return true;
             }
 
             //WebResourceError is API 23+, and the framework only calls this overload on API 23+
@@ -603,25 +594,17 @@ public class MainActivity extends Activity {
         return file.getName();
     }
 
-    private static void initURLs() {
-        allowedDomains.clear();  //onCreate can run more than once, do not accumulate duplicates
-        //Allowed domains. An entry covers exactly that host plus its subdomains,
-        //see isAllowed(). Keep this list as small as the app still works with.
-        allowedDomains.add("gemini.google.com");      //the chat app itself
-        allowedDomains.add("accounts.google.com");    //sign-in
-        allowedDomains.add("apis.google.com");        //sign-in and account switcher scripts
-        allowedDomains.add("play.google.com");        //part of the sign-in redirect chain
-        allowedDomains.add("www.google.com");         //reCAPTCHA during sign-in
-        allowedDomains.add("gstatic.com");            //static assets and fonts
-        allowedDomains.add("googleusercontent.com");  //avatars, uploaded and generated images
-        allowedDomains.add("googleapis.com");         //backend APIs used by the app
-        allowedDomains.add("push.clients6.google.com");          //file and image uploads (issue #5)
-        allowedDomains.add("geminiweb-pa.clients6.google.com");  //Gemini's own web API, called while uploading
+    private static boolean opensInApp(String host) {
+        return matches(host, IN_APP_DOMAINS);
     }
 
-    private static boolean isAllowed(String host) {
+    private static boolean isTracker(String host) {
+        return matches(host, TRACKER_DOMAINS);
+    }
+
+    private static boolean matches(String host, List<String> domains) {
         if (host == null) return false;
-        for (String domain : allowedDomains) {
+        for (String domain : domains) {
             //Match on a dot boundary so that e.g. "notgoogle.com" does not pass as "google.com"
             if (host.equals(domain) || host.endsWith("." + domain)) return true;
         }
@@ -692,11 +675,11 @@ public class MainActivity extends Activity {
         }
     }
 
-    //Copy URLs that are not allowed to open to clipboard
+    //Copy links that would open outside the app to the clipboard
     private void copyIfNotAllowed(String url) {
         if (url == null) return;
         String host = Uri.parse(url).getHost();
-        if (host != null && !isAllowed(host)) {
+        if (host != null && !opensInApp(host)) {
             ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             ClipData clip = ClipData.newPlainText(getString(R.string.app_name), url);
             clipboard.setPrimaryClip(clip);

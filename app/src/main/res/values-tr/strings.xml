@@ -6,7 +6,7 @@
     <string name="dialog_Later_button">Belki sonra</string>
     <string name="dialog_StarOnGitHub">Bu uygulamayı beğendiniz mi? Lütfen GitHub\'da bir yıldız verin.</string>
     <string name="download">İndirme başladı:</string>
-    <string name="all_urls">Tüm URL\'lere izin verildi</string>
-    <string name="urls_restricted">URL\'ler kısıtlandı</string>
+    <string name="all_urls">İzleyicilere izin verildi</string>
+    <string name="urls_restricted">İzleyiciler engellendi</string>
     <string name="mic_permission_denied">Mikrofon izni reddedildi</string>
 </resources>

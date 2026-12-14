@@ -16,18 +16,17 @@
   </a>
 </p>
 
-geminiAssist is a simple WebView wrapper for Gemini. It blocks all URLs which are not essential.
+geminiAssist is a simple WebView wrapper for Gemini. It blocks trackers and ads, and opens links to other sites in your browser.
 
-- 🔒 **Privacy-focused**: Blocks unnecessary URLs and tracking
+- 🔒 **Privacy-focused**: Blocks Google Analytics, Tag Manager and ad requests
 - 🎯 **Focused interface**: Clean chat experience without browser distractions
-- 🔄 **Toggle blocking**: Switch between restricted and unrestricted modes
+- 🔄 **Toggle blocking**: Switch tracker blocking on and off
 - 📱 **Lightweight**: Minimal app focused on core functionality
 
 ## Usage
 
-- Click the button at the top right to switch URL blocking on/off.
-- If signing in gets stuck (for example at 2-step verification), switch blocking off, sign in,
-  then switch it back on.
+- Click the button at the top right to switch tracker blocking on/off.
+- Links to sites other than Google open in your browser.
 - Swipe up a bit to hide the button, swipe down at the top of the page to show it again.
 - **Drag** the button to move it anywhere on the screen. Its position is remembered.
 - The blocking mode and whether the button is hidden are remembered. A new install starts with blocking on.

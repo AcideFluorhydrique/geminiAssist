@@ -10,8 +10,8 @@
     <string name="download_saved">Saved to Downloads:</string>
     <string name="download_failed">Download failed</string>
     <string name="no_app_for_link">No app found to open this link</string>
-    <string name="all_urls">All URLs allowed</string>
-    <string name="urls_restricted">URLs restricted</string>
+    <string name="all_urls">Trackers allowed</string>
+    <string name="urls_restricted">Trackers blocked</string>
     <string name="url_copied">URL copied</string>
     <!-- Reset chat, long press the restrict button -->
     <string name="reset_chat">Reset chat</string>

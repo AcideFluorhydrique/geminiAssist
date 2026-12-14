@@ -10,8 +10,8 @@
     <string name="download_saved">已保存到下载：</string>
     <string name="download_failed">下载失败</string>
     <string name="no_app_for_link">找不到可打开此链接的应用</string>
-    <string name="all_urls">所有URL都允许</string>
-    <string name="urls_restricted">URL受限</string>
+    <string name="all_urls">已允许跟踪器</string>
+    <string name="urls_restricted">已拦截跟踪器</string>
     <string name="url_copied">URL已复制</string>
     <!-- Reset chat, long press the restrict button -->
     <string name="reset_chat">重置会话</string>

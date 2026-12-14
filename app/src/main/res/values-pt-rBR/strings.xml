@@ -6,8 +6,8 @@
     <string name="dialog_Later_button">Talvez depois</string>
     <string name="dialog_StarOnGitHub">Você gosta desse app? Por favor dê-o uma estrela no GitHub.</string>
     <string name="download">Download iniciado:</string>
-    <string name="all_urls">Todas as URLs permitidas</string>
-    <string name="urls_restricted">URLs restritas</string>
+    <string name="all_urls">Rastreadores permitidos</string>
+    <string name="urls_restricted">Rastreadores bloqueados</string>
     <string name="url_copied">URL copiada</string>
     <string name="mic_permission_denied">Permissão do microfone negada</string>
 </resources>

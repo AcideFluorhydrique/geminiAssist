@@ -11,8 +11,8 @@
     <string name="download_saved">已儲存至下載：</string>
     <string name="download_failed">下載失敗</string>
     <string name="no_app_for_link">找不到可開啟此連結的應用程式</string>
-    <string name="all_urls">所有URL都允許</string>
-    <string name="urls_restricted">URL受到限制</string>
+    <string name="all_urls">已允許追蹤器</string>
+    <string name="urls_restricted">已封鎖追蹤器</string>
     <string name="url_copied">URL已複製</string>
     <!-- Reset chat, long press the restrict button -->
     <string name="reset_chat">重設對話</string>
