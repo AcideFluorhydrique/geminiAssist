@@ -636,11 +636,15 @@ public class MainActivity extends Activity {
             Uri[] result = null;
             if (resultCode == Activity.RESULT_OK && intent != null) {
                 ClipData clipData = intent.getClipData();  //several files come back here, one file usually in getData()
-                if (clipData != null && clipData.getItemCount() > 0) {
-                    result = new Uri[clipData.getItemCount()];
+                ArrayList<Uri> uris = new ArrayList<>();
+                if (clipData != null) {
                     for (int i = 0; i < clipData.getItemCount(); i++) {
-                        result[i] = clipData.getItemAt(i).getUri();
+                        Uri uri = clipData.getItemAt(i).getUri();
+                        if (uri != null) uris.add(uri);  //items without a file (e.g. plain text) would hand the WebView a null
                     }
+                }
+                if (!uris.isEmpty()) {
+                    result = uris.toArray(new Uri[0]);
                 } else if (intent.getData() != null) {
                     result = new Uri[]{intent.getData()};
                 }
