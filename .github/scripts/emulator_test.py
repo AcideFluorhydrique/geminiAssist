@@ -358,13 +358,32 @@ def main():
     check('attach a picture (restricted)', picked, hard=False,
           note='Gemini needs sign-in to upload, CI has no account' if needs_sign_in else '')
 
-    # 8. No crash, and which hosts restricted mode blocked
+    # 8. Google sign-in accepts the app with blocking on. A made-up address is enough: Google
+    # rejects an "insecure" browser right after Next, before it looks the account up.
+    restart()
+    signed_in_page = tap(r'^Sign in$', wait=10)
+    if signed_in_page:
+        field = find(r'^Email or phone$', r':id/identifierId$', r'identifierId')
+        if field:
+            adb('shell', 'input', 'tap', *map(str, center(field)))
+            time.sleep(1)
+            adb('shell', 'input', 'text', 'geminiassist.ci.test@gmail.com')
+            time.sleep(1)
+            tap(r'^Next$', wait=10)
+        shot(out, '10-sign-in')
+        describe('sign-in')
+    insecure = find(r'may not be secure', r"Couldn.t sign you in")
+    check('sign-in: not rejected as an insecure browser', signed_in_page and not insecure,
+          hard=bool(insecure), note='Google showed "This browser or app may not be secure"' if insecure
+          else ('' if signed_in_page else 'no Sign in button'))
+
+    # 9. No crash, and which hosts restricted mode blocked
     log = adb('logcat', '-d', timeout=300)
     with open(os.path.join(out, 'logcat.txt'), 'w') as f:
         f.write(log)
     crash = re.search(r'FATAL EXCEPTION[\s\S]{0,300}?Process: ' + re.escape(PKG), log)
     check('no crash', not crash)
-    blocked = sorted(set(re.findall(r'NOT ON ALLOWLIST\] Blocked access to (\S+)', log)))
+    blocked = sorted(set(re.findall(r'(?:NOT ON ALLOWLIST|TRACKER)\] Blocked access to (\S+)', log)))
     with open(os.path.join(out, 'blocked_hosts.txt'), 'w') as f:
         f.write('\n'.join(blocked) + '\n')
 
