@@ -28,6 +28,7 @@ import android.content.ClipboardManager;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -63,6 +64,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebStorage;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.ImageButton;
 import android.widget.Toast;
 import android.webkit.ValueCallback;
@@ -73,7 +75,6 @@ import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 
 import org.json.JSONObject;
-import org.woheller69.freeDroidWarn.FreeDroidWarn;
 
 
 import java.io.ByteArrayInputStream;
@@ -349,7 +350,7 @@ public class MainActivity extends Activity {
 
         //Load ChatGPT
         chatWebView.loadUrl(urlToLoad);
-        FreeDroidWarn.showWarningOnUpgrade(this, BuildConfig.VERSION_CODE);
+        showWarningOnUpgrade();
         if (GithubStar.shouldShowStarDialog(this)) GithubStar.starDialog(this,"https://github.com/acidefluorhydrique/geminiAssist");
     }
 
@@ -490,6 +491,28 @@ public class MainActivity extends Activity {
         String scheme = request.getUrl().getScheme();
         return request.isForMainFrame() && request.hasGesture()
                 && ("https".equals(scheme) || "http".equals(scheme));
+    }
+
+    //Same dialog and texts as FreeDroidWarn.showWarningOnUpgrade(), which only remembers OK and
+    //crashes the app on "Solution" or "Details" when no browser is installed (issues #13, #14).
+    //Any button now counts as read, so the dialog shows once per version.
+    private void showWarningOnUpgrade() {
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+        if (BuildConfig.VERSION_CODE <= prefs.getInt("versionCodeWarn", 0)) return;
+        DialogInterface.OnClickListener seen = (dialog, which) -> {
+            prefs.edit().putInt("versionCodeWarn", BuildConfig.VERSION_CODE).apply();
+            if (which == DialogInterface.BUTTON_NEGATIVE) openInBrowser(Uri.parse("https://keepandroidopen.org"));
+            else if (which == DialogInterface.BUTTON_NEUTRAL) openInBrowser(Uri.parse("https://github.com/woheller69/FreeDroidWarn?tab=readme-ov-file#solutions"));
+        };
+        AlertDialog dialog = new AlertDialog.Builder(context)
+                .setMessage(org.woheller69.freeDroidWarn.R.string.dialog_Warning)
+                .setNegativeButton(org.woheller69.freeDroidWarn.R.string.dialog_more_info, seen)
+                .setPositiveButton(android.R.string.ok, seen)
+                .setNeutralButton(org.woheller69.freeDroidWarn.R.string.solution, seen)
+                .create();
+        dialog.show();
+        Button solution = dialog.getButton(DialogInterface.BUTTON_NEUTRAL);
+        if (solution != null) solution.setTextColor(0xFFCC0000);  //android.R.color.holo_red_dark, as in the library
     }
 
     private boolean openInBrowser(Uri url) {
